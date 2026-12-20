@@ -50,9 +50,8 @@ This project describes what each skill needs from a model using two axes: **Effo
 | `experiment` | FOCUSED | ARCHITECTURAL | Design a product experiment: hypothesis, metrics, variant spec |
 | `implement` | FOCUSED | TACTICAL | Implement a scoped work unit correctly and completely |
 | `draft-scenarios` | FOCUSED | TACTICAL | Draft red scenario/integration-test stubs from one ticket's spec |
-| `prepare-release` | FOCUSED | TACTICAL | Release dialog (synced from YAB, not adopted yet); runs inline in the session |
-| `ship` | RAPID | TACTICAL | Structured housekeeping: close issues, update docs, bump version, merge |
-| `draft-release-notes` | RAPID | TACTICAL | Draft plain-language release bullets and self-check them against a jargon/tone list |
+| `prepare-release` | FOCUSED | TACTICAL | Release dialog: select lines, draft notes, version, tag, job and flags; runs inline in the session |
+| `ship` | RAPID | TACTICAL | Structured housekeeping: close issues, add a marked CHANGELOG line, update docs, merge |
 | `propose-yab` | FOCUSED | ARCHITECTURAL | Generalise local workflow changes and group them into proposal issues; runs inline in the session |
 | `sync-yab` | FOCUSED | ARCHITECTURAL | Merge template-owned files against the last synced tag and resolve conflicts; runs inline in the session |
 | `debrief` | FOCUSED | ARCHITECTURAL | Post-ticket retrospective dialog that turns into workflow improvements and a knowledge entry |

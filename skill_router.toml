@@ -26,7 +26,7 @@ test_command = "npm test"
 integration_test_dir = ".maestro/*.yaml (Maestro scenarios); colocated *.test.tsx under src/features/<feature>/ui/"
 test_harness_file = "docs/SCENARIOS.md and .maestro/helpers/*.yaml for Maestro; @testing-library/react-native for component tests"
 test_harness_class = "npm run scenarios:ios -- <UDID> or npm run scenarios:android for Maestro; render() / fireEvent for component tests"
-version_file = "package.json (JS version); android/app/build.gradle + ios/CheckLister/Info.plist (native build numbers)"
+version_file = "package.json"
 version_field = "version"
 in_qa_paths = "ios/, android/, App.tsx, index.js"
 # false: apply deletes LICENSE (the project is not MIT-licensed like the template).
@@ -57,3 +57,9 @@ links = [
 analytics = "Firebase Analytics"
 logging = "none"
 feature_flags = "Firebase Remote Config"
+
+[release]
+# none: pushing the vX.Y.Z tag already starts .github/workflows/release-ios.yml, so there is no separate job to start.
+job = "none"
+# none: no release-time flags. Kill-switches default on and are switched off in Firebase (docs/ARCHITECTURE.md).
+version_gates = "none"

@@ -96,7 +96,7 @@ When it is set (a path relative to this repo or starting with `~`, e.g. `../app`
 |---|---|
 | Version file | `package.json` (JS version); `android/app/build.gradle` + `ios/CheckLister/Info.plist` (native build numbers) |
 | Version field | `version` in `package.json` |
-| Manual vs automated | Bump version name manually; CI manages build numbers — never touch them |
+| Who bumps it | Only `/prepare-release`, with the version the user confirms; CI manages build numbers — never touch them |
 
 ## In QA path patterns
 

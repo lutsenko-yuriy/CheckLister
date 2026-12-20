@@ -71,6 +71,27 @@ Feature-based modules with React Navigation and local persistence:
 `App.tsx` is the composition root. See `docs/ARCHITECTURE.md` for the full layout and the
 dependency rules.
 
+## Skill workflow
+
+```
+Session start
+  └─▶ summarize — presents the backlog, asks "what goes into the next release?"
+
+Feature
+  └─▶ brief — scoped ticket
+        └─▶ analyze — analytics events (user-facing features)
+              └─▶ plan — implementation plan, waits for approval
+                    └─▶ implement — TDD, opens the PR
+                          └─▶ review + audit — architectural and runtime review
+                                └─▶ ship — closes the issue, adds a CHANGELOG line, merges
+
+Release (whenever you choose)
+  └─▶ prepare-release — selects merged changes, drafts release notes, bumps the version, tags
+        └─▶ pushing the vX.Y.Z tag starts the iOS TestFlight build
+```
+
+Skills live in `skills/`: `configure` (onboard, calibrate, style, skill-creator, migrate-provider), `design` (brief, analyze, plan, research, experiment), `build` (implement), `verify` (review, audit, draft-scenarios), `manage` (summarize, ship, prepare-release, sync-yab, propose-yab, debrief, note, checkup).
+
 ## Working on this project with Claude Code
 
 This repo uses the

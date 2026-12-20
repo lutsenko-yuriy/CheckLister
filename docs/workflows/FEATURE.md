@@ -52,7 +52,7 @@ behaviour beyond a literal value, it is not trivial — use the full workflow in
       Produces a structured plan (dependencies, models, UI changes, test strategy, ordered phases, work units).
 
       If the user asks to skip straight to implementation but the ticket meets this gate's criteria (multiple files, new domain entities, new dependencies, or architectural shifts), confirm once whether to skip planning anyway before proceeding — don't skip it silently just because implementation was requested directly.
-   4. **Feature toggle.** For features introducing new user-facing behaviour: consider a remote-config-style kill-switch (default on) so the feature can be disabled without a release if a critical regression surfaces after shipping. If added, document it before writing any code.
+   4. **Feature toggle.** For features introducing new user-facing behaviour: consider a remote-config-style kill-switch (default on) so the feature can be disabled without a release if a critical regression surfaces after shipping. If added, document it before writing any code; `/ship` names it on the CHANGELOG line (`flags:`), and `/prepare-release` adds its version gate and switches it on when the feature is released. Skip this gate when `skill_router.toml` `[tools].feature_flags` is `none`, and say so (no feature-flag tool recorded); any other state follows `skills/shared/project-config.md` (Tools). This project writes no `flags:` and keeps no version gates (`[release].version_gates = none`): its kill-switches default on and are switched off in Firebase, with `min_version` set by hand (`docs/ARCHITECTURE.md`, Kill-switches).
       If the toggle lives in an external service (Remote Config, etc.), check whether a CLI or API the agent already has access to can read and write it (e.g. `firebase remoteconfig:get`, `firebase deploy --only remoteconfig`) before asking the user to edit a console by hand. Propose each live change and apply it once the user says yes; after every verification, restore the value and read it back (CheL-128).
    5. **Create the feature branch** from the latest default branch, before writing any code. Always include the ticket number after `feature/`:
       ```
@@ -101,9 +101,7 @@ behaviour beyond a literal value, it is not trivial — use the full workflow in
    - `docs/PRODUCT_SPEC.md` — functionality added, removed, or changed
    - `docs/ARCHITECTURE.md` — code structure or dependencies changed
    - `docs/VERSIONING.md` — versioning process impacted
-7. **Keep the version file in sync with `docs/CHANGELOG.md`.** Before committing, check that the version name in sync with the latest numbered entry in `CHANGELOG.md`. If a new changelog entry was added in this PR/MR and it carries a user-facing/app-changing tag, update the version file accordingly. Do not touch the build number if CI manages it automatically.
-
-   **Never commit a CHANGELOG entry with no classification tag if your project's `docs/VERSIONING.md` requires one.**
+7. **Leave `docs/CHANGELOG.md` and the version file alone.** `/ship` (step 13) adds this PR/MR's line under `## [Unreleased]`, with its tag and, for `[user]`/`[app]` lines, a semver mark; `/prepare-release` bumps the version when a release is cut (`docs/VERSIONING.md`, Release flow). Do not touch the build number if CI manages it automatically.
 8. Commit all changes with a descriptive message.
 9. Push to the remote and open a PR/MR — all in parallel, except the checklist gate below which comes first:
 
@@ -134,9 +132,13 @@ behaviour beyond a literal value, it is not trivial — use the full workflow in
     ```
     Invoke the ship skill for PR/MR #<number>
     ```
-    The skill moves the ticket to its post-merge state, adds a CHANGELOG entry, regenerates BACKLOG.md, bumps the version, commits onto the feature branch, pushes, and merges.
+    The skill moves the ticket to its post-merge state, adds a marked CHANGELOG line under `## [Unreleased]`, regenerates BACKLOG.md, commits onto the feature branch, pushes, and merges. It never bumps the version.
 14. Clear the context now that the ticket is fully shipped, before starting a new ticket.
 15. A new ticket may be picked up while the previous one is still being verified.
+
+**Two-repo sessions** (`skill_router.toml` `[project].code_repo_dir` set; empty means one repo, skip this): each
+ticket has a code PR in the code repo and a tracking PR (CHANGELOG, BACKLOG, notes) in the tracking repo, where the
+session runs. Routing: `skills/shared/project-config.md`, "Repositories".
 
 For tickets whose approved plan contains more than one production work unit (WU1+), see
 `docs/workflows/MULTI_WU.md` — it adds pre-implementation WU types (Research-WU, Scenario-WU,

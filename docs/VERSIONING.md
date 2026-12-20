@@ -1,35 +1,32 @@
 # Versioning
 
-<!-- Describe your versioning strategy. Example below — adapt to your project. -->
-
 This project follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
 
 **Major** — breaking changes (incompatible data formats, dropped platform support).
 **Minor** — new features added in a backwards-compatible manner.
 **Patch** — backwards-compatible bug fixes.
 
-Version bumps are manual and require user approval before any change. The version file only
-ever moves for a `docs/CHANGELOG.md` entry carrying a `[user]` or `[app]` tag — see "The
-`[Unreleased]` section" below for where every other entry goes instead.
+The next version is proposed by `/prepare-release` and confirmed by the user; no other step changes the version.
 
-## The `[Unreleased]` section
+## Release flow
 
-A `docs/CHANGELOG.md` entry that carries no `[user]`/`[app]` tag (i.e. only `[ci]`, `[meta]`,
-`[test]`, and/or `[wip]`) never gets its own numbered `## [X.Y.Z]` heading — it's appended as a
-bullet under a `## [Unreleased]` heading at the top of the file instead (create the heading if it
-doesn't exist yet), and `package.json`'s version is left untouched. This generalizes the
-`[wip]`-only convention `docs/workflows/MULTI_WU.md` already describes for intermediate multi-WU
-merges to every non-user-facing entry, single-WU or not — one mechanism, not two.
+Merging and releasing are separate steps.
 
-The next time an entry *does* carry `[user]`/`[app]`, `ship` converts `## [Unreleased]` into the
-real `## [X.Y.Z] — YYYY-MM-DD (PR #N merged)` heading, folding in whatever bullets were already
-waiting there alongside the new one, and bumps the version to match.
+- **Merge:** `/ship` appends one line per merged PR/MR under the single `## [Unreleased]` heading at the top of `docs/CHANGELOG.md`. It never writes a numbered heading or bumps the version file. Line grammar and tags: `skills/manage/ship/resources/changelog-tags.md`; `python3 scripts/changelog/changelog.py lint docs/CHANGELOG.md` checks it, in CI too.
+- **Format marker:** the lint applies only to a CHANGELOG that contains the line `<!-- changelog-format: yab-1 -->` (above the first `---`, where `/onboard` keeps it for new projects; a marker below it does not count, and a second marker is a finding). Without it, `lint` prints a one-line notice and passes, so a CHANGELOG that predates this format keeps CI green; `/ship` and `/prepare-release` relay the notice. To opt in, rewrite the `[Unreleased]` lines in the grammar and add the marker; released sections stay as they are.
+- **Semver mark:** every `[user]`/`[app]` line ends with `MAJOR`, `MINOR` or `PATCH`, the step that change needs on its own (rules above). `/ship` proposes it and the user confirms it.
+- **Flags:** when the project records a feature-flag tool (`skill_router.toml` `[tools].feature_flags` is not `none`), a line also names the flags that switch its feature on and off.
+- **Release:** `/prepare-release` selects the `[user]`/`[app]` lines to release, proposes the next version from the highest mark among them (MAJOR > MINOR > PATCH), moves them with the other `[Unreleased]` lines under a new `## [X.Y.Z] — YYYY-MM-DD` heading with its release notes, bumps the version file, tags `vX.Y.Z`, starts the release job if one is recorded and switches the selected flags on. Deselected lines stay in `[Unreleased]` for the next release. The release notes are committed under the heading as `### Release notes`, so a release job reads them from the tagged commit with `python3 scripts/changelog/changelog.py notes docs/CHANGELOG.md X.Y.Z`. The release job and the gate location are recorded in `skill_router.toml` `[release]` (`skills/shared/project-config.md`, Release). On a protected default branch the release commit goes through a `release/vX.Y.Z` PR/MR that the user merges; the tag is then put on the merged commit.
+- **Version gate:** the minimum app version at which a feature flag can take effect, kept in the project's own record. `/prepare-release` adds one for each selected flagged feature, so a flag switched on in the flag tool has no effect on older builds that don't contain the feature.
+
+**This project's setup (CheL-175).** `[release].job` is `none` because pushing `vX.Y.Z` itself starts `.github/workflows/release-ios.yml`, so after `/prepare-release` pushes the tag, watch the run with `gh run list --workflow "iOS release"`. `[release].version_gates` is `none` and lines carry no `flags:`: the kill-switches default on and are switched off in Firebase by the owner (`docs/ARCHITECTURE.md`, Kill-switches), with `min_version` set by hand. `vX.Y.Z-dryrun.N` tags rehearse the release checks and skip the upload. Never push a `v*` tag by hand, including to backfill past releases: each one starts a TestFlight build.
 
 ## CI/CD
 
 `package.json`'s `version` field is the single source of truth for the
 app's version name (`CFBundleShortVersionString` on iOS). CI only ever
-*reads* it — it never bumps it, and never invents a version of its own.
+*reads* it — it never bumps it, and never invents a version of its own. Only
+`/prepare-release` changes it.
 
 **PR validation** (`.github/workflows/pr-validation.yml`) runs on every pull
 request: lint, typecheck, unit tests, script contract tests, a workflow-YAML
@@ -45,29 +42,19 @@ config (CheL-147), so it needs no Firebase secret; its only credential is the op
 `GIST_TOKEN` secret, used on `main` pushes to update the README badge. See `docs/SCENARIOS.md`'s
 "CI (Android, CheL-100)".
 
-**iOS release** (`.github/workflows/release-ios.yml`) runs on every push to
-`main`. A `gate` job (`scripts/ci/release_gate.py`) decides whether the
-commit warrants a release build — both conditions must hold:
+**iOS release** (`.github/workflows/release-ios.yml`) runs when `/prepare-release`
+pushes a `vX.Y.Z` tag (see "Release flow" above); a push to `main` never starts it. A
+`resolve` job (`scripts/ci/release_tag.py`) accepts only `vX.Y.Z` or `vX.Y.Z-dryrun.N`,
+requires `X.Y.Z` to equal `package.json`'s `version`, and requires a `## [X.Y.Z]` section
+in `docs/CHANGELOG.md`. For a real release it also requires the tagged commit to be on
+`origin/main`, so a tag pushed on any other commit never reaches the signing secrets.
+Any mismatch fails the job with a one-line reason and builds nothing. A `-dryrun.N` tag
+passes `resolve` from any commit, reports the main check as a notice, and skips the upload, to rehearse the checks without a build.
 
-1. `package.json`'s `version` changed since the previous commit, and
-2. the newest `docs/CHANGELOG.md` section's tags include `[user]` or `[app]`
-   (see `docs/workflows/MULTI_WU.md`'s CHANGELOG-tag rules — `[test]`,
-   `[meta]`, `[ci]`, and `[wip]` never trigger a release).
+The workflow can also be re-run on an existing tag (`workflow_dispatch`, e.g.
+`gh workflow run "iOS release" --ref vX.Y.Z`); a branch ref fails in `resolve`.
 
-Any repository state the gate can't classify (a malformed/missing CHANGELOG
-tag, a shallow checkout, or a decreased version paired with a `[user]`/`[app]`
-entry) fails the job loudly rather than silently skipping. A decreased version
-paired with a non-release tag is treated as a deliberate correction (see "The
-`[Unreleased]` section" above) rather than a failure — it never triggers a
-release, same as any other non-release-tagged entry.
-
-The workflow can also be run manually (`workflow_dispatch`, e.g. via
-"Run workflow" in the Actions tab or `gh workflow run "iOS release"`),
-which always proceeds to the TestFlight upload regardless of what the
-gate decided — useful for re-verifying the pipeline itself without
-needing a fresh version bump.
-
-When the gate passes, a second job builds a signed Release archive via
+When `resolve` passes, a second job builds a signed Release archive via
 Fastlane (`fastlane/Fastfile`, `beta` lane) and uploads it to TestFlight for
 internal testing only — no App Store submission happens automatically.
 **Promoting a TestFlight build to public App Store review is always a

@@ -38,8 +38,8 @@ Full product specifications: docs/PRODUCT_SPEC.md
 | skills/configure/skill-creator/SKILL.md | Two-mode skill: create a new skill (guided wizard) or refactor an existing one into lean SKILL.md + resources |
 | skills/configure/style/SKILL.md | Switch communication style: DETAILED, CONCISE, or SCHEMATIC |
 | skills/manage/summarize/SKILL.md | Session-start: fetch and display the backlog |
-| skills/manage/ship/SKILL.md | Post-merge housekeeping: close issues, update docs, bump version, merge |
-| skills/manage/draft-release-notes/SKILL.md | Draft plain-language `[user]` "What's New"/"What to Test" CHANGELOG bullets for a PR/ticket, self-checked against a jargon/tone checklist; invoked inline by `ship` or standalone |
+| skills/manage/ship/SKILL.md | Post-merge housekeeping: close issues, add a marked CHANGELOG line under [Unreleased], update docs, merge |
+| skills/manage/prepare-release/SKILL.md | Cut a release: select [Unreleased] lines, draft release notes, propose the version from the semver marks, then release commit, `vX.Y.Z` tag, release job and flags after the user's "go" |
 | skills/manage/debrief/SKILL.md | Post-ticket retrospective: structured dialog → workflow improvements + knowledge base entry |
 | skills/manage/note/SKILL.md | Capture a quick observation mid-session into `docs/knowledge/notes/` |
 | skills/manage/propose-yab/SKILL.md | Offer the project's improvements to the YAB workflow back to YAB: diff against the last synced tag, strip project details, group, and file issues after the user approves |
@@ -89,7 +89,7 @@ whenever a standing constraint is discovered or changes.
 
 ## Versioning
 
-Update the version name whenever a new `CHANGELOG.md` entry carries a `[user]`/`[app]` tag — no separate approval needed. Every other entry goes under `## [Unreleased]` instead and never touches the version file (see `docs/VERSIONING.md`).
+Never bump the version in a PR/MR: `/ship` adds a marked line under `## [Unreleased]` in `CHANGELOG.md`, and only `/prepare-release` bumps the version, when a release is cut.
 CI handles build numbers automatically — do not touch.
 Details: @docs/VERSIONING.md
 
