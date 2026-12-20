@@ -27,6 +27,7 @@ A record of all versioned releases. For planned work and known issues, see @docs
 -->
 
 ## [Unreleased]
+- CheL-175: the iOS TestFlight build now starts from a pushed `vX.Y.Z` tag made by `/prepare-release` instead of every push to `main`; `/ship` writes marked `[Unreleased]` lines and never bumps the version, the CHANGELOG uses the yab-1 format, and the release gate is gone (PR #176) [ci] [meta]
 
 ## [0.17.1] — 2026-11-08 (PR #171 merged)
 
