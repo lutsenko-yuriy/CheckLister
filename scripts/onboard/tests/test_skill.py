@@ -226,7 +226,6 @@ class ConfigAgreementTest(unittest.TestCase):
         self.assertIn("empty value", rule)
         self.assertRegex(rule, r"(?i)consumers act only on `none`")
 
-    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
     def test_tool_consumers_name_their_key(self):
         config = (ROOT / "skills/shared/project-config.md").read_text(encoding="utf-8")
         for key in onboard.TOOL_KEYS:
@@ -265,7 +264,6 @@ class ConfigAgreementTest(unittest.TestCase):
         self.assertIn("{tag}", rule)
         self.assertIn("{version}", rule)
 
-    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
     def test_version_management_points_to_prepare_release(self):
         config = (ROOT / "skills/shared/project-config.md").read_text(encoding="utf-8")
         section = config.split("## Version management", 1)[1].split("\n## ", 1)[0]
@@ -538,25 +536,21 @@ class ShipChangelogTest(unittest.TestCase):
     def ship_text(self):
         return text_of([self.SHIP / "SKILL.md"] + sorted((self.SHIP / "resources").glob("*.md")))
 
-    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
     def test_named_changelog_subcommands_exist(self):
         named = set(re.findall(r"changelog\.py (\w+)", self.ship_text()))
         self.assertIn("lint", named)
         self.assertLessEqual(named, set(changelog.SUBCOMMANDS))
 
-    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
     def test_ship_writes_unreleased_and_never_bumps(self):
         text = (self.SHIP / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("## [Unreleased]", text)
         self.assertNotRegex(text, r"(?im)^#+ .*bump the version")
         self.assertNotRegex(text, r"(?m)^## \[X\.Y\.Z\]")  # no numbered heading template
 
-    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
     def test_ship_never_writes_inside_the_footer_comment(self):
         step = (self.SHIP / "SKILL.md").read_text(encoding="utf-8").split("### 2.")[1].split("### 3.")[0]
         self.assertIn("outside any HTML comment", step)
 
-    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
     def test_tag_table_lists_every_tag(self):
         table = (self.SHIP / "resources" / "changelog-tags.md").read_text(encoding="utf-8")
         for tag in changelog.TAGS:
@@ -565,7 +559,6 @@ class ShipChangelogTest(unittest.TestCase):
             self.assertIn(mark, table)
 
 
-    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
     def test_ship_prefers_merge_commits_and_falls_back(self):
         text = (self.SHIP / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed", text)
@@ -633,7 +626,6 @@ class PrepareReleaseTest(unittest.TestCase):
         self.assertIn("skills/manage/prepare-release/resources/notes-checklist.md", text)
         self.assertTrue((self.DIR / "resources" / "notes-checklist.md").is_file())
 
-    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
     def test_stub_and_registrations(self):
         stub = (ROOT / ".claude" / "commands" / "prepare-release.md").read_text(encoding="utf-8")
         self.assertIn("skills/manage/prepare-release/SKILL.md", stub)
@@ -650,7 +642,6 @@ class PrepareReleaseTest(unittest.TestCase):
         row = next(ln for ln in tier_map.splitlines() if ln.startswith("| FOCUSED | TACTICAL |"))
         self.assertIn("`prepare-release`", row)
 
-    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
     def test_feature_toggle_gate_names_the_changelog_flag(self):
         gate = (ROOT / "docs" / "workflows" / "FEATURE.md").read_text(encoding="utf-8").split("4. **Feature toggle.**")[1]
         gate = gate.split("\n   5. ")[0]
