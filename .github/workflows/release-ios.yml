@@ -8,7 +8,7 @@ on:
 jobs:
   gate:
     name: Decide whether to release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       should_release: ${{ steps.gate.outputs.should_release }}
       version: ${{ steps.gate.outputs.version }}

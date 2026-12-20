@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.changelog import changelog
 from scripts.onboard import bash_policy, gate, onboard
 from scripts.onboard.tests import template_only
 
@@ -176,7 +177,7 @@ class ConfigAgreementTest(unittest.TestCase):
     def test_manual_placeholders_are_named(self):
         # Placeholders apply never fills, still present in tracked files, must have a manual step in the skill.
         out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, text=True).stdout
-        manual = set(onboard.KNOWN_PLACEHOLDERS) - set(onboard.PLACEHOLDER_FIELDS) - {"PM_TOOL"}
+        manual = set(onboard.KNOWN_PLACEHOLDERS) - set(onboard.PLACEHOLDER_FIELDS) - onboard.DERIVED_PLACEHOLDERS
         present = set()
         for rel in (f for f in out.split("\0") if f and onboard._scanned(f)):
             if rel.startswith("skills/configure/onboard/"):
@@ -194,9 +195,10 @@ class ConfigAgreementTest(unittest.TestCase):
         text = SKILL.read_text(encoding="utf-8")
         none_ok = set((block("none-ok", text) or "").split())
         real = set((block("real-value", text) or "").split())
-        self.assertTrue(none_ok and real)
-        self.assertEqual(set(), none_ok & real)
-        self.assertEqual(onboard.PROJECT_KEYS - {"keep_licence"}, none_ok | real)
+        empty_ok = set((block("empty-ok", text) or "").split())
+        self.assertTrue(none_ok and real and empty_ok)
+        self.assertEqual(set(), (none_ok & real) | (empty_ok & (none_ok | real)))
+        self.assertEqual(onboard.PROJECT_KEYS - {"keep_licence"}, none_ok | real | empty_ok)
 
     @template_only
     def test_none_is_only_allowed_where_no_consumer_pastes_it(self):
@@ -204,13 +206,76 @@ class ConfigAgreementTest(unittest.TestCase):
         harmless = {"docs/experiments/README.md"}
         none_ok = set((block("none-ok", SKILL.read_text(encoding="utf-8")) or "").split())
         out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, text=True).stdout
-        for key in sorted(none_ok):
-            name = next(n for n, f in onboard.PLACEHOLDER_FIELDS.items() if f == key)
+        # EXPERIMENT_TOOL is derived from [tools].feature_flags, which may be none.
+        names = [next(n for n, f in onboard.PLACEHOLDER_FIELDS.items() if f == key) for key in sorted(none_ok)]
+        for key, name in zip(sorted(none_ok) + ["feature_flags"], names + ["EXPERIMENT_TOOL"]):
             token = "{{%s}}" % name
             users = {f for f in out.split("\0") if f and onboard._scanned(f)
                      and (ROOT / f).is_file() and not f.startswith("skills/configure/onboard/")
                      and token in (ROOT / f).read_text(encoding="utf-8")}
             self.assertLessEqual(users, harmless, "%s: %s" % (key, sorted(users - harmless)))
+
+    def test_tool_keys_match(self):
+        keys = (block("tool-keys", SKILL.read_text(encoding="utf-8")) or "").split()
+        self.assertEqual(onboard.TOOL_KEYS, keys)
+
+    def test_tools_rule_covers_missing_table_and_empty_value(self):
+        config = (ROOT / "skills/shared/project-config.md").read_text(encoding="utf-8")
+        rule = config.split("## Tools", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("missing `[tools]` table", rule)
+        self.assertIn("empty value", rule)
+        self.assertRegex(rule, r"(?i)consumers act only on `none`")
+
+    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
+    def test_tool_consumers_name_their_key(self):
+        config = (ROOT / "skills/shared/project-config.md").read_text(encoding="utf-8")
+        for key in onboard.TOOL_KEYS:
+            self.assertIn("`[tools].%s`" % key, config)
+        for rel, key in [
+            ("skills/design/analyze/SKILL.md", "analytics"),
+            ("docs/workflows/FEATURE.md", "feature_flags"),
+            ("skills/manage/checkup/resources/light-dimensions.md", "feature_flags"),
+        ]:
+            with self.subTest(rel):
+                text = (ROOT / rel).read_text(encoding="utf-8")
+                self.assertIn("[tools].%s" % key, text)
+                # The missing-table / empty-value rule lives once in project-config.md; consumers point to it.
+                self.assertIn("skills/shared/project-config.md", text)
+                self.assertNotRegex(text, r"(?i)(missing|no) `\[tools\]` table|empty value")
+
+    def test_release_keys_match(self):
+        keys = (block("release-keys", SKILL.read_text(encoding="utf-8")) or "").split()
+        self.assertEqual(onboard.RELEASE_KEYS, keys)
+
+    def test_onboard_asks_release_questions_after_tools(self):
+        step = SKILL.read_text(encoding="utf-8").split("### 3.")[1].split("### 4.")[0]
+        self.assertLess(step.index("[tools]"), step.index("[release]"))
+        for key in onboard.RELEASE_KEYS:
+            self.assertIn("`%s`" % key, step)
+        self.assertRegex(step, r"`none` for `version_gates` without asking")
+
+    def test_release_rule_covers_missing_table_and_empty_value(self):
+        config = (ROOT / "skills/shared/project-config.md").read_text(encoding="utf-8")
+        rule = config.split("## Release", 1)[1].split("\n## ", 1)[0]
+        for key in onboard.RELEASE_KEYS:
+            self.assertIn("`[release].%s`" % key, rule)
+        self.assertIn("missing `[release]` table", rule)
+        self.assertIn("empty value", rule)
+        self.assertIn("docs/VERSIONING.md", rule)
+        self.assertIn("{tag}", rule)
+        self.assertIn("{version}", rule)
+
+    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
+    def test_version_management_points_to_prepare_release(self):
+        config = (ROOT / "skills/shared/project-config.md").read_text(encoding="utf-8")
+        section = config.split("## Version management", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("/prepare-release", section)
+        self.assertNotRegex(section, r"(?i)bump version name manually")
+
+    @template_only
+    def test_analytics_catalogue_names_its_key(self):
+        # Adopters own docs/ANALYTICS_EVENTS.md (their event catalogue), so only the shipped template is checked.
+        self.assertIn("[tools].analytics", (ROOT / "docs/ANALYTICS_EVENTS.md").read_text(encoding="utf-8"))
 
     def test_every_key_needs_a_concrete_value(self):
         text = SKILL.read_text(encoding="utf-8")
@@ -303,12 +368,15 @@ def has_tomllib():
 
 
 def write_config(root, empty=()):
-    project = {k: "none" for k in onboard.PROJECT_KEYS if k != "keep_licence"}
+    project = {k: "none" for k in onboard.PROJECT_KEYS if k not in ("keep_licence", "code_repo_dir")}
     project.update(name="Demo", description="A demo", issue_prefix="DEM", architecture_summary="Layered")
+    tools = {k: "none" for k in onboard.TOOL_KEYS}
     for key in empty:
-        project[key] = ""
+        (tools if key in tools else project)[key] = ""
     lines = ['[providers]', 'pm = "github"', 'vcs = "github"', "", "[project]"]
     lines += ['%s = %s' % (k, json.dumps(v)) for k, v in sorted(project.items())]
+    lines += ["", "[tools]"] + ['%s = %s' % (k, json.dumps(v)) for k, v in tools.items()]
+    lines += ["", "[release]"] + ['%s = "none"' % k for k in onboard.RELEASE_KEYS]
     (root / "skill_router.toml").write_text("\n".join(lines) + "\n")
 
 
@@ -347,7 +415,7 @@ class ApplyEndToEndTest(unittest.TestCase):
         # Why the skill demands `none`: this placeholder lives in a file the gate will not let the agent edit.
         with tempfile.TemporaryDirectory() as tmp:
             root = make_clone(tmp)
-            write_config(root, empty=["experiment_tool"])
+            write_config(root, empty=["feature_flags"])
             onboard.apply(root)
             self.assertIn("docs/experiments/README.md", stranded(root))
 
@@ -395,12 +463,14 @@ class TemplateFlowTest(unittest.TestCase):
 
     @template_only
     def test_new_project_gets_an_empty_changelog_and_must_replace_the_readme(self):
-        # Template-only: an onboarded project's CHANGELOG and README are already its own.
+        # Template-only: YAB ships an empty CHANGELOG; an onboarded project's CHANGELOG and README are its own.
         with tempfile.TemporaryDirectory() as tmp:
             root = make_clone(tmp, "https://github.com/me/proj.git", sentinel=True)
             write_config(root)
-            self.assertTrue(onboard.apply(root)["changelog_reset"])
-            self.assertNotIn("## [Unreleased]", (root / "docs/CHANGELOG.md").read_text())
+            onboard.apply(root)
+            text = (root / "docs/CHANGELOG.md").read_text()
+            self.assertNotIn("## [Unreleased]", onboard._strip_comments(text))  # the footer comment shows the format
+            self.assertIn(changelog.MARKER, text.splitlines())  # a new project's CHANGELOG is linted from the start
             errors = onboard.check(root)["errors"]
             self.assertTrue(any(e.startswith("README.md is still the YAB template README") for e in errors))
 
@@ -462,5 +532,387 @@ class RegistrationTest(unittest.TestCase):
         self.assertIn("/onboard", calibrate_row)
 
 
+class ShipChangelogTest(unittest.TestCase):
+    SHIP = ROOT / "skills" / "manage" / "ship"
+
+    def ship_text(self):
+        return text_of([self.SHIP / "SKILL.md"] + sorted((self.SHIP / "resources").glob("*.md")))
+
+    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
+    def test_named_changelog_subcommands_exist(self):
+        named = set(re.findall(r"changelog\.py (\w+)", self.ship_text()))
+        self.assertIn("lint", named)
+        self.assertLessEqual(named, set(changelog.SUBCOMMANDS))
+
+    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
+    def test_ship_writes_unreleased_and_never_bumps(self):
+        text = (self.SHIP / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("## [Unreleased]", text)
+        self.assertNotRegex(text, r"(?im)^#+ .*bump the version")
+        self.assertNotRegex(text, r"(?m)^## \[X\.Y\.Z\]")  # no numbered heading template
+
+    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
+    def test_ship_never_writes_inside_the_footer_comment(self):
+        step = (self.SHIP / "SKILL.md").read_text(encoding="utf-8").split("### 2.")[1].split("### 3.")[0]
+        self.assertIn("outside any HTML comment", step)
+
+    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
+    def test_tag_table_lists_every_tag(self):
+        table = (self.SHIP / "resources" / "changelog-tags.md").read_text(encoding="utf-8")
+        for tag in changelog.TAGS:
+            self.assertIn("`[%s]`" % tag, table)
+        for mark in changelog.MARKS:
+            self.assertIn(mark, table)
+
+
+    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
+    def test_ship_prefers_merge_commits_and_falls_back(self):
+        text = (self.SHIP / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed", text)
+        merge, squash, rebase = (text.index("gh pr merge {number} --%s --delete-branch" % m)
+                                 for m in ("merge", "squash", "rebase"))
+        self.assertLess(merge, squash)
+        self.assertLess(squash, rebase)
+        self.assertRegex(text, r"`glab mr merge[^`]*`.*GitLab project's own merge (method|setting)")
+        self.assertRegex(text, r"(?i)first-parent.*every (merge )?method")
+
+
+class PrepareReleaseTest(unittest.TestCase):
+    DIR = ROOT / "skills" / "manage" / "prepare-release"
+    SKILL = DIR / "SKILL.md"
+
+    def text(self):
+        return text_of([self.SKILL] + sorted((self.DIR / "resources").glob("*.md")))
+
+    def test_frontmatter(self):
+        head = self.SKILL.read_text(encoding="utf-8").split("---")[1]
+        for line in ["name: prepare-release", "effort: FOCUSED", "reasoning: TACTICAL", "needs_session_tools: true"]:
+            self.assertIn(line, head)
+
+    def test_named_changelog_subcommands_exist(self):
+        named = set(re.findall(r"changelog\.py (\w+)", self.text()))
+        self.assertLessEqual({"lint", "unreleased", "propose", "latest", "cut"}, named)
+        self.assertLessEqual(named, set(changelog.SUBCOMMANDS))
+
+    def test_names_its_config_keys_and_points_to_project_config(self):
+        text = self.SKILL.read_text(encoding="utf-8")
+        for key in onboard.RELEASE_KEYS:
+            self.assertIn("[release].%s" % key, text)
+        self.assertIn("[tools].feature_flags", text)
+        self.assertIn("skills/shared/project-config.md", text)
+        # The missing-table / empty-value rule lives once in project-config.md.
+        self.assertNotRegex(text, r"(?i)(missing|no) `\[release\]` table|empty value")
+
+    def test_supplied_marks_go_through_the_script(self):
+        text = self.SKILL.read_text(encoding="utf-8")
+        for step in ("## 5.", "## 6."):
+            self.assertIn("--mark", text.split(step)[1].split("\n## ")[0], step)
+        self.assertNotRegex(text, r"(?i)yourself \(MAJOR > MINOR > PATCH\)|edit those lines")
+
+    def test_flags_switch_on_only_after_the_job_succeeded(self):
+        step = self.SKILL.read_text(encoding="utf-8").split("## 9.")[1].split("\n## ")[0]
+        self.assertIn("only after the release job succeeded", step)
+        self.assertRegex(step, r"(?i)failed.*still running.*`none`")
+        self.assertIn("manual step", step)
+
+    def test_rejected_push_names_the_branch_reset(self):
+        step = self.SKILL.read_text(encoding="utf-8").split("## 7.")[1].split("\n## ")[0]
+        self.assertIn("`git branch -f <default> origin/<default>`", step)
+        self.assertRegex(step, r"(?i)safe")
+        self.assertLess(step.index("git push -u origin release/vX.Y.Z"), step.index("git branch -f"))
+
+    def test_protected_branch_opens_a_release_pr_and_never_merges(self):
+        text = self.SKILL.read_text(encoding="utf-8")
+        self.assertIn("release/vX.Y.Z", text)
+        self.assertRegex(text, r"(?i)never merge")
+        self.assertNotRegex(text, r"(gh pr merge|glab mr merge)")
+
+    def test_waits_for_go_and_uses_the_notes_checklist(self):
+        text = self.SKILL.read_text(encoding="utf-8")
+        self.assertIn('"go"', text)
+        self.assertIn("skills/manage/prepare-release/resources/notes-checklist.md", text)
+        self.assertTrue((self.DIR / "resources" / "notes-checklist.md").is_file())
+
+    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
+    def test_stub_and_registrations(self):
+        stub = (ROOT / ".claude" / "commands" / "prepare-release.md").read_text(encoding="utf-8")
+        self.assertIn("skills/manage/prepare-release/SKILL.md", stub)
+        self.assertIn("$ARGUMENTS", stub)
+        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("| skills/manage/prepare-release/SKILL.md |", agents)
+        self.assertIn("/prepare-release", agents.split("## Versioning", 1)[1].split("\n## ", 1)[0])
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("prepare-release", readme.split("## Skill workflow", 1)[1].split("\n## ", 1)[0])
+        self.assertRegex(readme, r"`manage` \([^)]*prepare-release")
+        self.assertRegex((ROOT / "docs" / "MODEL_TIERS.md").read_text(encoding="utf-8"),
+                         r"\| `prepare-release` \| FOCUSED \| TACTICAL \|")
+        tier_map = (ROOT / "skills" / "configure" / "calibrate" / "resources" / "skill-tier-map.md").read_text(encoding="utf-8")
+        row = next(ln for ln in tier_map.splitlines() if ln.startswith("| FOCUSED | TACTICAL |"))
+        self.assertIn("`prepare-release`", row)
+
+    @unittest.skip("YAB release flow (/prepare-release) not adopted yet; see the sync-yab follow-up ticket")
+    def test_feature_toggle_gate_names_the_changelog_flag(self):
+        gate = (ROOT / "docs" / "workflows" / "FEATURE.md").read_text(encoding="utf-8").split("4. **Feature toggle.**")[1]
+        gate = gate.split("\n   5. ")[0]
+        self.assertIn("flags:", gate)
+        self.assertIn("version gate", gate)
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class SyncYabTest(unittest.TestCase):
+    DIR = ROOT / "skills" / "manage" / "sync-yab"
+    SKILL = DIR / "SKILL.md"
+    PROTOCOL = DIR / "resources" / "conflict-protocol.md"
+    BASE = ROOT / "skills" / "shared" / "yab-base.md"
+
+    def skill(self):
+        return self.SKILL.read_text(encoding="utf-8")
+
+    def test_frontmatter(self):
+        head = self.skill().split("---")[1]
+        for line in ["name: sync-yab", "effort: FOCUSED", "reasoning: ARCHITECTURAL", "needs_session_tools: true"]:
+            self.assertIn(line, head)
+
+    def test_named_helper_subcommands_exist(self):
+        text = self.skill() + self.BASE.read_text(encoding="utf-8")
+        named = set(re.findall(r"yab_sync\.py (?:--root \S+ )?(\w[\w-]*)", text))
+        self.assertLessEqual({"tags", "infer-base", "merge", "mark"}, named)
+        self.assertLessEqual(named, {"tags", "status", "infer-base", "merge", "diff", "mark"})
+
+    def test_requires_a_clean_tree_before_merge(self):
+        text = self.skill()
+        self.assertRegex(text, r"(?i)working tree must be clean")
+        self.assertLess(text.index("working tree must be clean"), text.index("yab_sync.py merge"))
+
+    def test_runs_on_a_ticketless_sync_branch(self):
+        text = self.skill()
+        self.assertIn("chore/sync-yab-<tag>", text)
+        self.assertRegex(text, r"(?i)no ticket.*no CHANGELOG")
+
+    def test_stages_the_merge_before_apply(self):
+        text = self.skill()
+        self.assertLess(text.index("git add -A"), text.index("onboard.py apply"))
+
+    def test_uses_the_python_311_interpreter_from_local_settings(self):
+        self.assertRegex(self.skill(), r"(?s)CLAUDE\.local\.md.*3\.11\+")
+
+    def test_reports_config_drift_and_asks_for_calibrate(self):
+        text = self.skill()
+        self.assertIn("config_drift", text)
+        self.assertIn("/calibrate", text)
+
+    def test_asks_one_conflict_at_a_time(self):
+        self.assertRegex(self.skill() + self.PROTOCOL.read_text(encoding="utf-8"), r"(?i)one conflict at a time")
+
+    def test_conflict_protocol_is_linked_and_covers_every_kind(self):
+        self.assertIn("skills/manage/sync-yab/resources/conflict-protocol.md", self.skill())
+        protocol = self.PROTOCOL.read_text(encoding="utf-8")
+        for kind in ("overlap", "modified_deleted", "deleted_changed", "add_add", "binary"):
+            self.assertIn("`%s`" % kind, protocol)
+
+    def test_ai_resolve_is_limited_to_the_listed_paths(self):
+        protocol = self.PROTOCOL.read_text(encoding="utf-8")
+        self.assertIn("ai_resolve", protocol)
+        self.assertRegex(protocol, r"(?i)every other conflict.*(ask|stops)")
+
+    def test_marks_the_tag_only_after_the_merge_is_resolved(self):
+        text = self.skill()
+        self.assertLess(text.index("yab_sync.py merge"), text.index("yab_sync.py mark"))
+        self.assertRegex(text, r"(?i)only after (every|all) conflict")
+
+    def test_opens_a_pr_and_never_merges_it(self):
+        text = self.skill()
+        self.assertRegex(text, r"(?i)never merge")
+        self.assertNotRegex(text, r"(gh pr merge|glab mr merge)")
+
+    def test_never_touches_skill_router_toml(self):
+        self.assertRegex(self.skill(), r"(?i)never (overwrite|edit)s? `skill_router\.toml`")
+
+    def test_base_inference_is_shared_and_confirmed_by_the_user(self):
+        self.assertIn("skills/shared/yab-base.md", self.skill())
+        base = self.BASE.read_text(encoding="utf-8")
+        self.assertIn("infer-base", base)
+        self.assertRegex(base, r"(?i)confirm")
+        self.assertIn("no_match", base)
+
+    def test_stub_points_at_the_skill(self):
+        stub = (ROOT / ".claude" / "commands" / "sync-yab.md").read_text(encoding="utf-8")
+        self.assertIn("skills/manage/sync-yab/SKILL.md", stub)
+        self.assertIn("$ARGUMENTS", stub)
+
+    def test_registered_in_agents(self):
+        self.assertIn("| skills/manage/sync-yab/SKILL.md |", (ROOT / "AGENTS.md").read_text(encoding="utf-8"))
+
+    @template_only
+    def test_registered_in_readme(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertRegex(readme, r"`manage` \([^)]*sync-yab")
+
+    def test_registered_in_model_tiers(self):
+        self.assertRegex((ROOT / "docs" / "MODEL_TIERS.md").read_text(encoding="utf-8"),
+                         r"\| `sync-yab` \| FOCUSED \| ARCHITECTURAL \|")
+
+    def test_registered_in_the_calibrate_tier_map(self):
+        tier_map = ROOT / "skills" / "configure" / "calibrate" / "resources" / "skill-tier-map.md"
+        self.assertRegex(tier_map.read_text(encoding="utf-8"), r"FOCUSED \| ARCHITECTURAL \|[^\n]*`sync-yab`")
+
+
+class CheckupSyncStatusTest(unittest.TestCase):
+    CHECKUP = ROOT / "skills" / "manage" / "checkup"
+
+    def light(self):
+        return (self.CHECKUP / "resources" / "light-dimensions.md").read_text(encoding="utf-8")
+
+    def test_light_tier_prints_the_status_line(self):
+        self.assertIn("yab_sync.py status", self.light())
+
+    def test_status_line_is_not_a_sixth_dimension(self):
+        self.assertNotIn("## 6.", self.light())
+        self.assertRegex(self.light(), r"(?i)status line.*not a dimension")
+
+    def test_status_line_suggests_sync_yab_and_uses_the_311_interpreter(self):
+        light = self.light()
+        self.assertIn("/sync-yab", light)
+        self.assertRegex(light, r"3\.11\+")
+
+    def test_checkup_skill_mentions_the_status_line(self):
+        self.assertIn("status line", (self.CHECKUP / "SKILL.md").read_text(encoding="utf-8"))
+
+
+class ProposeYabTest(unittest.TestCase):
+    DIR = ROOT / "skills" / "manage" / "propose-yab"
+    SKILL = DIR / "SKILL.md"
+    FORMAT = DIR / "resources" / "proposal-format.md"
+    GENERALISE = DIR / "resources" / "generalise.md"
+
+    def skill(self):
+        return self.SKILL.read_text(encoding="utf-8")
+
+    def test_frontmatter(self):
+        head = self.skill().split("---")[1]
+        for line in ["name: propose-yab", "effort: FOCUSED", "reasoning: ARCHITECTURAL", "needs_session_tools: true"]:
+            self.assertIn(line, head)
+
+    def test_named_helper_subcommands_exist(self):
+        text = self.skill() + (ROOT / "skills" / "shared" / "yab-base.md").read_text(encoding="utf-8")
+        named = set(re.findall(r"yab_sync\.py (?:--root \S+ )?(\w[\w-]*)", text))
+        self.assertLessEqual({"infer-base", "diff"}, named)
+        self.assertLessEqual(named, {"tags", "status", "infer-base", "merge", "diff", "mark"})
+
+    def test_reuses_the_shared_base_inference(self):
+        self.assertIn("skills/shared/yab-base.md", self.skill())
+
+    def test_reads_the_base_from_the_marker_first(self):
+        self.assertIn(".yab-synced", self.skill())
+
+    def test_uses_the_python_311_interpreter_from_local_settings(self):
+        self.assertRegex(self.skill(), r"(?s)CLAUDE\.local\.md.*3\.11\+")
+
+    def test_stops_in_the_yab_template_itself(self):
+        self.assertRegex(self.skill(), r"(?s)\.yab-template.*stop")
+
+    def test_files_proposals_in_the_configured_repo(self):
+        self.assertIn("[sync].proposal_repo", self.skill())
+
+    def test_validates_the_proposal_repo_slug_before_anything_else(self):
+        text = self.skill()
+        self.assertRegex(text, r"(?i)not an? `owner/repo`.*stop|stop.*not an? `owner/repo`")
+        self.assertLess(text.index("owner/repo"), text.index("yab_sync.py diff"))
+
+    def test_proposals_are_issues_never_pull_requests(self):
+        text = self.skill()
+        self.assertIn("gh issue create", text)
+        self.assertNotIn("gh pr create", text)
+        self.assertRegex(text, r"(?i)never (?:open )?a pull request")
+
+    def test_nothing_is_sent_before_the_user_approves(self):
+        text = self.skill()
+        self.assertRegex(text, r"(?i)nothing is sent until the user approves")
+        self.assertLess(text.lower().index("nothing is sent until the user approves"), text.index("gh issue create"))
+
+    def test_groups_related_changes_into_one_issue_with_a_checklist(self):
+        self.assertRegex(self.skill() + self.FORMAT.read_text(encoding="utf-8"), r"(?is)related.*one issue.*checklist")
+
+    def test_strips_project_details_using_the_helper_flags(self):
+        self.assertIn("project_values", self.skill())
+
+    def test_generalise_resource_is_linked_and_names_what_to_strip(self):
+        self.assertIn("resources/generalise.md", self.skill())
+        text = self.GENERALISE.read_text(encoding="utf-8")
+        for word in ["ticket", "name", "command"]:
+            self.assertRegex(text, r"(?i)\b" + word)
+
+    def test_format_resource_is_linked_and_describes_the_issue_body(self):
+        self.assertIn("resources/proposal-format.md", self.skill())
+        self.assertRegex(self.FORMAT.read_text(encoding="utf-8"), r"(?i)checklist")
+
+    def test_back_link_to_the_project_only_with_the_users_consent(self):
+        self.assertRegex(self.FORMAT.read_text(encoding="utf-8"), r"(?i)back-link.*only.*user")
+
+    def test_never_edits_project_files(self):
+        self.assertRegex(self.skill(), r"(?i)never (?:edit|modif)\w* (?:any )?project files")
+
+    def test_does_not_write_the_marker(self):
+        self.assertNotIn("yab_sync.py mark", self.skill())
+
+    def test_stub_points_at_the_skill(self):
+        stub = (ROOT / ".claude" / "commands" / "propose-yab.md").read_text(encoding="utf-8")
+        self.assertIn("skills/manage/propose-yab/SKILL.md", stub)
+        self.assertIn("$ARGUMENTS", stub)
+
+    def test_registered_in_agents(self):
+        self.assertIn("| skills/manage/propose-yab/SKILL.md |", (ROOT / "AGENTS.md").read_text(encoding="utf-8"))
+
+    @template_only
+    def test_registered_in_readme(self):
+        self.assertRegex((ROOT / "README.md").read_text(encoding="utf-8"), r"`manage` \([^)]*propose-yab")
+
+    def test_registered_in_model_tiers(self):
+        self.assertRegex((ROOT / "docs" / "MODEL_TIERS.md").read_text(encoding="utf-8"),
+                         r"\| `propose-yab` \| FOCUSED \| ARCHITECTURAL \|")
+
+    def test_registered_in_the_calibrate_tier_map(self):
+        tier_map = ROOT / "skills" / "configure" / "calibrate" / "resources" / "skill-tier-map.md"
+        self.assertRegex(tier_map.read_text(encoding="utf-8"), r"FOCUSED \| ARCHITECTURAL \|[^\n]*`propose-yab`")
+
+
+class DebriefProposeHintTest(unittest.TestCase):
+    DEBRIEF = ROOT / "skills" / "manage" / "debrief" / "SKILL.md"
+
+    def step8(self):
+        text = self.DEBRIEF.read_text(encoding="utf-8")
+        return text[text.index("### 8. Report back"):text.index("## Constraints")]
+
+    def test_step_8_prints_the_propose_yab_hint(self):
+        self.assertIn("/propose-yab", self.step8())
+
+    def test_step_8_prints_the_opt_out_line(self):
+        self.assertIn("Tell me if you do not want to see this hint again", self.step8())
+
+    def test_hint_never_asks_a_question_or_blocks(self):
+        self.assertRegex(self.step8(), r"(?i)never asks a question and never blocks")
+
+    def test_hint_only_after_a_workflow_or_skill_change_was_applied(self):
+        self.assertRegex(self.step8(), r"(?i)only when step 5 applied")
+
+    def test_hint_skips_never_sync_files(self):
+        self.assertRegex(self.step8(), r"(?i)never-sync")
+
+    def test_hint_skips_the_yab_template_itself(self):
+        self.assertIn(".yab-template", self.step8())
+
+    def test_hint_respects_hints_false(self):
+        self.assertIn("[sync].hints", self.step8())
+
+    def test_only_an_explicit_request_turns_the_hint_off(self):
+        self.assertRegex(self.step8(), r"(?is)explicit.*hints = false")
+
+
+class DebriefShowsNotesTest(unittest.TestCase):
+    def test_notes_are_shown_before_the_opening_question(self):
+        text = (ROOT / "skills" / "manage" / "debrief" / "SKILL.md").read_text(encoding="utf-8")
+        step2 = text[text.index("### 2. Open the dialog"):text.index("### 3.")]
+        self.assertIn("docs/knowledge/notes/", step2)
+        self.assertLess(step2.index("docs/knowledge/notes/"), step2.index("Ask one open question"))
