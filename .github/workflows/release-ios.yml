@@ -17,6 +17,9 @@ jobs:
       dry_run: ${{ steps.resolve.outputs.dry_run }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Full history so resolve can tell whether the tagged commit is on origin/main.
+          fetch-depth: 0
 
       - uses: actions/setup-python@v7
         with:

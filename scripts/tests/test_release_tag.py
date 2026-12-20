@@ -95,6 +95,34 @@ class CheckReleaseTests(unittest.TestCase):
             release_tag.check_release('1.2.3', 'not json', self.changelog)
 
 
+class RequireOnMainTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+        self.git('init', '-q', '-b', 'main')
+        self.git('config', 'user.email', 'test@example.com')
+        self.git('config', 'user.name', 'Test')
+        self.git('commit', '-q', '--allow-empty', '-m', 'first')
+
+    def git(self, *args):
+        subprocess.run(['git', *args], cwd=self.repo, check=True, capture_output=True)
+
+    def test_commit_on_the_main_ref_passes(self):
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        release_tag.require_on_main(self.repo)
+
+    def test_commit_ahead_of_the_main_ref_is_rejected(self):
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.git('commit', '-q', '--allow-empty', '-m', 'second')
+        with self.assertRaisesRegex(release_tag.ReleaseTagError, 'not on main'):
+            release_tag.require_on_main(self.repo)
+
+    def test_missing_main_ref_is_rejected_with_a_reason(self):
+        with self.assertRaisesRegex(release_tag.ReleaseTagError, 'compare'):
+            release_tag.require_on_main(self.repo)
+
+
 class MainCliTests(unittest.TestCase):
     """End-to-end: main() in a temporary repo layout, as the `resolve` job invokes it."""
 
@@ -105,6 +133,21 @@ class MainCliTests(unittest.TestCase):
         (self.repo / 'docs').mkdir()
         (self.repo / 'docs/CHANGELOG.md').write_text(CHANGELOG)
         (self.repo / 'package.json').write_text(json.dumps({'version': '1.2.3'}))
+        self.git('init', '-q', '-b', 'main')
+        self.git('config', 'user.email', 'test@example.com')
+        self.git('config', 'user.name', 'Test')
+        self.git('add', '.')
+        self.git('commit', '-q', '-m', 'release commit')
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+
+    def git(self, *args):
+        subprocess.run(['git', *args], cwd=self.repo, check=True, capture_output=True)
+
+    def commit_off_main(self):
+        self.git('checkout', '-q', '-b', 'feature')
+        (self.repo / 'extra.txt').write_text('x')
+        self.git('add', '.')
+        self.git('commit', '-q', '-m', 'unreviewed commit')
 
     def run_main(self, ref_name, ref_type='tag'):
         output = self.repo / 'github_output.txt'
@@ -127,6 +170,28 @@ class MainCliTests(unittest.TestCase):
         result, outputs = self.run_main('v1.2.3-dryrun.1')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(outputs, {'version': '1.2.3', 'dry_run': 'true'})
+
+    def test_release_tag_on_a_commit_outside_main_fails_with_a_reason(self):
+        self.commit_off_main()
+        result, outputs = self.run_main('v1.2.3')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('not on main', result.stderr)
+        self.assertEqual(outputs, {})
+
+    def test_dry_run_tag_on_a_commit_outside_main_still_passes(self):
+        self.commit_off_main()
+        result, outputs = self.run_main('v1.2.3-dryrun.1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(outputs, {'version': '1.2.3', 'dry_run': 'true'})
+
+    def test_dry_run_outside_main_reports_it_as_a_notice(self):
+        self.commit_off_main()
+        result, _ = self.run_main('v1.2.3-dryrun.1')
+        self.assertIn('::notice::dry run: the tagged commit is not on main', result.stdout)
+
+    def test_dry_run_on_main_reports_no_notice(self):
+        result, _ = self.run_main('v1.2.3-dryrun.1')
+        self.assertNotIn('::notice::', result.stdout)
 
     def test_branch_ref_fails_without_outputs(self):
         result, outputs = self.run_main('main', ref_type='branch')
@@ -153,6 +218,10 @@ class WorkflowContractTests(unittest.TestCase):
         match = re.search(r'(?ms)^  push:\n(.*?)^  \S', self.text)
         self.assertIsNotNone(match, 'no push trigger')
         return match.group(1)
+
+    def test_resolve_checks_out_full_history_to_compare_with_main(self):
+        resolve = self.text.split('  testflight:')[0]
+        self.assertRegex(resolve, r'(?m)^\s+fetch-depth: 0$')
 
     def test_push_trigger_is_v_tags(self):
         self.assertRegex(self.push_block(), r"tags:\s*\[\s*['\"]?v\*['\"]?\s*\]")

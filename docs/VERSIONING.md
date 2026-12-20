@@ -46,9 +46,10 @@ config (CheL-147), so it needs no Firebase secret; its only credential is the op
 pushes a `vX.Y.Z` tag (see "Release flow" above); a push to `main` never starts it. A
 `resolve` job (`scripts/ci/release_tag.py`) accepts only `vX.Y.Z` or `vX.Y.Z-dryrun.N`,
 requires `X.Y.Z` to equal `package.json`'s `version`, and requires a `## [X.Y.Z]` section
-in `docs/CHANGELOG.md`. Any mismatch fails the job with a one-line reason and builds
-nothing. A `-dryrun.N` tag passes `resolve` and skips the upload, to rehearse the
-checks without a build.
+in `docs/CHANGELOG.md`. For a real release it also requires the tagged commit to be on
+`origin/main`, so a tag pushed on any other commit never reaches the signing secrets.
+Any mismatch fails the job with a one-line reason and builds nothing. A `-dryrun.N` tag
+passes `resolve` from any commit, reports the main check as a notice, and skips the upload, to rehearse the checks without a build.
 
 The workflow can also be re-run on an existing tag (`workflow_dispatch`, e.g.
 `gh workflow run "iOS release" --ref vX.Y.Z`); a branch ref fails in `resolve`.

@@ -4,9 +4,11 @@
 `/prepare-release` commits the release, tags `vX.Y.Z` and pushes; pushing the tag
 starts .github/workflows/release-ios.yml. This script is its `resolve` job: it
 accepts only `vX.Y.Z` (a release) or `vX.Y.Z-dryrun.N` (a rehearsal that skips the
-upload), requires X.Y.Z to equal package.json's version, and requires the numbered
-heading in docs/CHANGELOG.md. Any failure exits 1 with a one-line reason, so a
-wrong tag stops before a build rather than silently doing nothing.
+upload), requires X.Y.Z to equal package.json's version, requires the numbered
+heading in docs/CHANGELOG.md, and, for a real release, that the tagged commit is
+on origin/main (a tag pushed on any other commit must not reach the signing
+secrets). Any failure exits 1 with a one-line reason, so a wrong tag stops before
+a build rather than silently doing nothing.
 """
 import json
 import os
@@ -55,6 +57,21 @@ def check_release(version, package_json_text, changelog_path):
         )
 
 
+def require_on_main(repo_dir=None, main_ref='origin/main'):
+    """Raises ReleaseTagError unless HEAD is `main_ref` or one of its ancestors."""
+    result = subprocess.run(
+        ['git', 'merge-base', '--is-ancestor', 'HEAD', main_ref],
+        cwd=repo_dir, capture_output=True, text=True,
+    )
+    if result.returncode == 0:
+        return
+    if result.returncode == 1:
+        raise ReleaseTagError(f'the tagged commit is not on main ({main_ref}): tag releases from main')
+    raise ReleaseTagError(
+        f'could not compare the tagged commit with {main_ref}: {result.stderr.strip() or "git failed"}'
+    )
+
+
 def main():
     try:
         if os.environ.get('GITHUB_REF_TYPE') != 'tag':
@@ -62,6 +79,13 @@ def main():
         version, dry_run = parse_tag(os.environ.get('GITHUB_REF_NAME', ''))
         check_release(version, Path('package.json').read_text(encoding='utf-8'),
                       Path('docs/CHANGELOG.md'))
+        try:
+            require_on_main()
+        except ReleaseTagError as exc:
+            if not dry_run:
+                raise
+            # A rehearsal may run from any commit; say what a real release would hit.
+            print(f'::notice::dry run: {exc}')
     except (ReleaseTagError, OSError) as exc:
         print(f'release tag: {exc}', file=sys.stderr)
         return 1
