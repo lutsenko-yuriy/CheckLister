@@ -52,3 +52,8 @@ links = [
   '^https://github\.com/lutsenko-yuriy/CheckLister/issues/\d+#issuecomment-\d+$',
   '^https://github\.com/lutsenko-yuriy/CheckLister/pull/\d+$',
 ]
+
+[tools]
+analytics = "Firebase Analytics"
+logging = "none"
+feature_flags = "Firebase Remote Config"

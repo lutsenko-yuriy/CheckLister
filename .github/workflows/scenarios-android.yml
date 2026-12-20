@@ -41,7 +41,7 @@ concurrency:
 jobs:
   android-scenarios:
     name: Android Maestro scenarios
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       MAESTRO_VERSION: 2.10.0

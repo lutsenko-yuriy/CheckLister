@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   onboard:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -29,7 +29,7 @@ jobs:
         run: python -W error -m unittest discover -s scripts/onboard/tests -t .
 
   skill_router:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -43,7 +43,7 @@ jobs:
         run: python -W error -m unittest discover -s scripts/skill_router/tests -t scripts
 
   notes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -57,7 +57,7 @@ jobs:
         run: python -W error -m unittest discover -s scripts/notes/tests -t .
 
   checkup:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -72,7 +72,7 @@ jobs:
         run: python -W error -m unittest discover -s scripts/checkup/tests -t scripts
 
   demo:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -86,3 +86,38 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y qrencode
       - name: Run demo tests
         run: python -W error -m unittest discover -s scripts/demo/tests -t .
+
+  changelog:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run changelog tests
+        run: python -W error -m unittest discover -s scripts/changelog/tests -t .
+      - name: Lint docs/CHANGELOG.md
+        run: python scripts/changelog/changelog.py lint docs/CHANGELOG.md
+
+  sync:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Git identity for tests that commit
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      - name: Run sync tests
+        run: python -W error -m unittest discover -s scripts/sync/tests -t .
