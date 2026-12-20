@@ -1,27 +1,19 @@
 opt_out_usage
+require 'open3'
+
 default_platform(:ios)
 
-# Builds TestFlight's "What to Test" notes from the newest docs/CHANGELOG.md
-# section's [user]/[app]-tagged bullets (the tags docs/workflows/MULTI_WU.md
-# and scripts/ci/release_gate.py treat as user-facing). Falls back to a
-# generic note if a manual workflow_dispatch run has no such bullets (e.g.
-# a re-run with only [ci]/[meta]/[wip] entries at the top).
-def testflight_changelog
-  changelog = File.read(File.join(__dir__, '..', 'docs', 'CHANGELOG.md'))
-  changelog = changelog.gsub(/<!--.*?-->/m, '')
-  lines = changelog.lines
-  start_index = lines.index { |line| line.start_with?('## ') }
-  return 'Internal test build.' unless start_index
+# TestFlight's "What to Test" notes are the `### Release notes` of the tagged
+# version's docs/CHANGELOG.md section, written by /prepare-release (read with
+# changelog.py notes). A missing section fails the lane before anything is
+# built; a section without notes falls back to a generic line.
+def testflight_changelog(version)
+  tool = File.expand_path('../scripts/changelog/changelog.py', __dir__)
+  changelog = File.expand_path('../docs/CHANGELOG.md', __dir__)
+  notes, status = Open3.capture2('python3', '-I', tool, 'notes', changelog, version)
+  UI.user_error!("docs/CHANGELOG.md has no ## [#{version}] section") unless status.success?
 
-  end_index = lines[(start_index + 1)..].index { |line| line.start_with?('## ') }
-  section = end_index ? lines[start_index..(start_index + end_index)] : lines[start_index..]
-
-  notes = section
-    .map { |line| line[/^\s*-\s*\[(?:user|app)\]\s*(.+)$/, 1] }
-    .compact
-    .map(&:strip)
-
-  notes.empty? ? 'Internal test build.' : notes.map { |note| "- #{note}" }.join("\n")
+  notes.strip.empty? ? 'Internal test build.' : notes.strip
 end
 
 platform :ios do
@@ -34,6 +26,9 @@ platform :ios do
     unless ['', '0'].include?(ENV.fetch('CHECKLISTER_SCENARIO_BUILD', ''))
       UI.user_error!('CHECKLISTER_SCENARIO_BUILD is set; refusing to build for TestFlight')
     end
+
+    # Read the notes first so a missing CHANGELOG section fails before the build.
+    notes = testflight_changelog(options[:version])
 
     api_key = app_store_connect_api_key(
       key_id: ENV.fetch('APP_STORE_CONNECT_API_KEY_ID'),
@@ -58,7 +53,7 @@ platform :ios do
     # public review stays a deliberate, manual action in App Store Connect.
     pilot(
       api_key: api_key,
-      changelog: testflight_changelog,
+      changelog: notes,
       skip_submission: true,
       distribute_external: false,
       groups: ['Testers'],

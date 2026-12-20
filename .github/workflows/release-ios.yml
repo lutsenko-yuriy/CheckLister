@@ -1,34 +1,35 @@
 name: iOS release
 
+# Starts when /prepare-release pushes the vX.Y.Z tag (docs/VERSIONING.md, Release flow).
+# vX.Y.Z-dryrun.N tags rehearse the checks and skip the upload. Re-run a release with
+# `gh workflow run "iOS release" --ref vX.Y.Z`. Never push v* tags by hand.
 on:
   push:
-    branches: [main]
+    tags: ['v*']
   workflow_dispatch: {}
 
 jobs:
-  gate:
-    name: Decide whether to release
+  resolve:
+    name: Check the release tag
     runs-on: ubuntu-24.04
     outputs:
-      should_release: ${{ steps.gate.outputs.should_release }}
-      version: ${{ steps.gate.outputs.version }}
+      version: ${{ steps.resolve.outputs.version }}
+      dry_run: ${{ steps.resolve.outputs.dry_run }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
 
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
-      - name: Evaluate release gate
-        id: gate
-        run: python3 scripts/ci/release_gate.py
+      - name: Check the tag against package.json and the CHANGELOG
+        id: resolve
+        run: python3 scripts/ci/release_tag.py
 
   testflight:
     name: Archive and upload to TestFlight
-    needs: gate
-    if: github.event_name == 'workflow_dispatch' || needs.gate.outputs.should_release == 'true'
+    needs: resolve
+    if: needs.resolve.outputs.dry_run != 'true'
     runs-on: macos-26
     environment: testflight
     # pilot now waits for Apple to finish processing the build (CHL-3) before
@@ -88,5 +89,5 @@ jobs:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
         run: |
           bundle exec fastlane beta \
-            version:"${{ needs.gate.outputs.version }}" \
+            version:"${{ needs.resolve.outputs.version }}" \
             build:"${{ github.run_number }}"
