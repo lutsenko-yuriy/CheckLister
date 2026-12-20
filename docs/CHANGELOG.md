@@ -2,16 +2,31 @@
 
 A record of all versioned releases. For planned work and known issues, see @docs/BACKLOG.md.
 
+<!-- changelog-format: yab-1 -->
+
 ---
 
-<!-- This file is maintained by the Product Owner agent.
-     New sections are prepended after each merged PR in the format:
+<!-- Format examples, indented so they are not real headings. /ship appends one line per merged PR under the
+     single ## [Unreleased] heading at the top (outside this comment; created after the first --- if absent):
 
-## [X.Y.Z] — YYYY-MM-DD (PR #N merged)
+    ## [Unreleased]
+    - #N: <summary> (PR #M) [user] MINOR flags: <flag>
+    - #N: <summary> (PR #M) [meta]
 
-### Added / Changed / Fixed
-- ...
+     /prepare-release moves the selected lines under a new release heading:
+
+    ## [X.Y.Z] — YYYY-MM-DD
+
+    ### Release notes
+    - <plain-language bullet>
+
+    ### Changes
+    - #N: <summary> (PR #M) [user] MINOR flags: <flag>
+
+     Grammar: skills/manage/ship/resources/changelog-tags.md. Check: python3 scripts/changelog/changelog.py lint docs/CHANGELOG.md
 -->
+
+## [Unreleased]
 
 ## [0.17.1] — 2026-11-08 (PR #171 merged)
 
